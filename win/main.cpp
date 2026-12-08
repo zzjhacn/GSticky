@@ -73,6 +73,7 @@ static const UINT kMsgShotStart = WM_APP + 4;
 static const UINT kIdShow = 4001, kIdCopyAll = 4002, kIdQuit = 4003;
 static const UINT kIdAutoStart = 4004;
 static const UINT kIdScreenshot = 4005;
+static const UINT kIdResetPos = 4006;
 static const int  kIconId = 101;  // 必须与 win/GSticky.rc 的 IDI_GSTICKY 一致
 
 // 开机自启：HKCU Run 项是唯一状态源（不另写配置文件），无需管理员权限。
@@ -598,6 +599,25 @@ static void PersistBallPos() {
     WritePrivateProfileStringW(L"ball", mi.szDevice, buf, g_configPath.c_str());
 }
 
+// 托盘「重置窗口位置」：便签与悬浮球都回到活动屏工作区右上角并落盘，
+// 用于改分辨率 / 远程桌面连接后窗口跑到屏幕外找不回来时手动找回。
+static void ResetWindowPositions() {
+    RECT wa = WorkAreaFor(ActiveMonitor());
+    RECT cur = {};
+    GetWindowRect(g_note, &cur);
+    int w = cur.right - cur.left, h = cur.bottom - cur.top;
+    if (w <= 0) w = S(kBaseNoteW);
+    if (h <= 0) h = S(kBaseNoteH);
+    if (w > wa.right - wa.left) w = wa.right - wa.left;
+    if (h > wa.bottom - wa.top) h = wa.bottom - wa.top;
+    int x = wa.right - w - S(kNoteMargin), y = wa.top + S(kNoteMargin);
+    if (x < wa.left) x = wa.left;
+    SetWindowPos(g_note, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE);
+    PersistNoteGeometry();
+    PositionBall(false);  // 不用记忆落点，直接回右上角
+    PersistBallPos();
+}
+
 // ---- 托盘 / 显隐 ----------------------------------------------------------
 static void InitTray() {
     g_nid = {};
@@ -638,6 +658,7 @@ static void ShowTrayMenu() {
                 L"显示 / 隐藏便签  (Ctrl+Alt+G)");
     AppendMenuW(menu, MF_STRING, kIdScreenshot, L"截图 (Ctrl+Shift+A)");
     AppendMenuW(menu, MF_STRING, kIdCopyAll, L"复制全部");
+    AppendMenuW(menu, MF_STRING, kIdResetPos, L"重置窗口位置");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING | (AutoStartEnabled() ? MF_CHECKED : 0), kIdAutoStart,
                 L"开机自启");
@@ -909,6 +930,7 @@ static LRESULT CALLBACK NoteProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             PostMessageW(hwnd, kMsgShotStart, 0, 0);
             break;
         case kIdCopyAll:  FlashTrayTip(CopyAll() ? L"已复制全部（纯文本）" : L"复制失败"); break;
+        case kIdResetPos: ResetWindowPositions(); FlashTrayTip(L"已重置窗口位置"); break;
         case kIdAutoStart: {
             bool want = !AutoStartEnabled();  // 每次现读注册表，菜单不会记旧状态
             if (SetAutoStart(want))

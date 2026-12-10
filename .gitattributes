@@ -1,0 +1,4 @@
+*.md text eol=lf
+*.swift text eol=lf
+*.cpp text eol=lf
+*.bat text eol=lf
